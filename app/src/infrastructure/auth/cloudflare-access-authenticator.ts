@@ -2,8 +2,10 @@ import {
   isAccessScope,
   type AccessScope,
 } from "../../application/access-scope";
-import type { ClientAuthentication } from "../../application/client-authentication";
-import type { ClientKind } from "../../application/client-kind";
+import type {
+  ClientAuthentication,
+  ClientKind,
+} from "../../application/client-authentication";
 
 type AccessContext = Pick<CloudflareAccessContext, "getIdentity">;
 

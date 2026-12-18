@@ -1,5 +1,6 @@
 import type { AccessScope } from "./access-scope";
-import type { ClientKind } from "./client-kind";
+
+export type ClientKind = "user" | "service";
 
 export type ClientAuthentication = Readonly<{
   principalId: string;
