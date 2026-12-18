@@ -122,6 +122,7 @@ app/src/
       feature-flag.ts
       flag-key.ts
     authorization/
+      errors/               # invalid effective scopes
       access-scope.ts
       authorization-policy.ts
       client-authentication.ts
@@ -165,11 +166,14 @@ property of the flag. `ResolveClientAuthentication.dispatch` resolves verified
 candidate identities through the authorization policy.
 
 **Infrastructure** implements the ports and translates external formats. The
-Cloudflare authenticator returns ordered, valid internal candidate identifiers
-without granting permissions. It skips malformed external identifiers and
-rejects malformed service identities rather than falling back to user-shaped
-fields. Configuration parsing turns the serialized policy into a domain policy;
-JSON shape and configuration failures stay outside the core. Domain
+Cloudflare authenticator distinguishes absent, invalid, human and service
+identities before selecting the authentication path. It returns ordered, valid
+internal candidate identifiers without granting permissions. Invalid Access
+identities fail closed and cannot fall back to a valid Service Auth assertion;
+only an absent Access identity permits assertion-only authentication. A
+malformed user UUID can still fall back to a valid verified email. Configuration
+parsing turns the serialized policy into a domain policy; JSON shape and
+configuration failures stay outside the core. Domain
 `PrincipalId` and `GrantedScopes` protect identifier and grant invariants even
 when constructed outside configuration parsing. The domain policy rejects
 duplicate principal assignments and chooses the first configured candidate
@@ -178,12 +182,14 @@ consumers, including across requests.
 
 The configuration parser retains its existing requirements: a policy must
 contain at least one principal, and each assignment must list distinct, known
-scopes. The domain policy can represent a deny-all configuration (empty policy
+scopes. Scope validity and uniqueness are enforced by `GrantedScopes` rather
+than duplicated in the JSON parser. The domain policy can represent a deny-all configuration (empty policy
 or empty grants); whether to permit that configuration in an environment is a
 separate operational decision, not a domain invariant.
 
 HTTP authorization checks the required scope before invoking an operation.
-The resource router delegates to operation handlers; it does not construct use
+The resource router selects an operation and its scope, then authorizes and
+executes it once. It delegates to operation handlers; it does not construct use
 cases or receive Cloudflare types. Each handler constructs its domain inputs
 and maps its output explicitly. Expected flag errors are mapped once around
 flag routing; unexpected errors reach the generic outer HTTP boundary.
