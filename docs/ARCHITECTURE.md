@@ -125,8 +125,9 @@ app/src/
       access-scope.ts
       authorization-policy.ts
       client-authentication.ts
-      client-identity.ts
       client-kind.ts
+      granted-scopes.ts
+      principal-id.ts
   application/
     flags/                  # GetFlag, PutFlag, DeleteFlag, EvaluateFlag
     authorization/          # ResolveClientAuthentication
@@ -149,8 +150,12 @@ app/src/
 repository port and provider-independent authorization policy. An interface is
 not automatically a port: `FeatureFlag` describes a domain model, whereas
 `FlagRepository` describes the storage capability needed by application.
-`ClientIdentity` is a verified internal identity; `ClientAuthentication` adds
-the effective grants for this request. Neither contains provider claims.
+`PrincipalId` is the internal identity representation after provider
+verification. It validates `user:` and `service:` identifiers and derives
+the client kind from the identifier, so these cannot contradict one another.
+`ClientAuthentication` associates that identity with `GrantedScopes`, whose
+private permissions cannot be mutated by its consumers. Neither contains
+provider claims.
 
 **Application** coordinates use cases. Flag operations depend on the repository
 port, not KV. Evaluation reads through that port directly rather than invoking
@@ -160,12 +165,22 @@ property of the flag. `ResolveClientAuthentication.dispatch` resolves verified
 candidate identities through the authorization policy.
 
 **Infrastructure** implements the ports and translates external formats. The
-Cloudflare authenticator returns ordered internal candidate identities without
-granting permissions. Configuration parsing turns the serialized policy into a
-domain policy; JSON validation and configuration failures stay outside the core.
-The domain policy chooses the first configured candidate, without merging
-grants from other identities. It copies configured and returned scope sets so
-mutating one snapshot cannot change later authorization decisions.
+Cloudflare authenticator returns ordered, valid internal candidate identifiers
+without granting permissions. It skips malformed external identifiers and
+rejects malformed service identities rather than falling back to user-shaped
+fields. Configuration parsing turns the serialized policy into a domain policy;
+JSON shape and configuration failures stay outside the core. Domain
+`PrincipalId` and `GrantedScopes` protect identifier and grant invariants even
+when constructed outside configuration parsing. The domain policy rejects
+duplicate principal assignments and chooses the first configured candidate
+without merging grants from other identities. Grants are immutable to
+consumers, including across requests.
+
+The configuration parser retains its existing requirements: a policy must
+contain at least one principal, and each assignment must list distinct, known
+scopes. The domain policy can represent a deny-all configuration (empty policy
+or empty grants); whether to permit that configuration in an environment is a
+separate operational decision, not a domain invariant.
 
 HTTP authorization checks the required scope before invoking an operation.
 The resource router delegates to operation handlers; it does not construct use
