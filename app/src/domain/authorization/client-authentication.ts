@@ -1,7 +1,7 @@
-import type { AccessScope } from "./access-scope";
-import type { ClientIdentity } from "./client-identity";
+import type { GrantedScopes } from "./granted-scopes";
+import type { PrincipalId } from "./principal-id";
 
-export type ClientAuthentication = ClientIdentity &
-  Readonly<{
-    scopes: ReadonlySet<AccessScope>;
-  }>;
+export type ClientAuthentication = Readonly<{
+  principalId: PrincipalId;
+  scopes: GrantedScopes;
+}>;

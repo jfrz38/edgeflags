@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CloudflareAccessAuthenticator } from "../../../../src/infrastructure/auth/cloudflare/cloudflare-access-authenticator";
+import { PrincipalId } from "../../../../src/domain/authorization/principal-id";
 
 describe("CloudflareAccessAuthenticator", () => {
   it("maps a human to ordered UUID and verified email identities without granting scopes", async () => {
@@ -13,8 +14,8 @@ describe("CloudflareAccessAuthenticator", () => {
         }),
       ),
     ).resolves.toEqual([
-      { principalId: "user:person-id", kind: "user" },
-      { principalId: "user:operator@example.com", kind: "user" },
+      PrincipalId.create("user:person-id"),
+      PrincipalId.create("user:operator@example.com"),
     ]);
   });
 
@@ -29,7 +30,7 @@ describe("CloudflareAccessAuthenticator", () => {
           email: "non-identity@example.com",
         }),
       ),
-    ).resolves.toEqual([{ principalId: "service:token-id", kind: "service" }]);
+    ).resolves.toEqual([PrincipalId.create("service:token-id")]);
   });
 
   it("maps a verified assertion when identity is unavailable", async () => {
@@ -39,7 +40,7 @@ describe("CloudflareAccessAuthenticator", () => {
 
     await expect(
       authenticator.authenticate(accessContext(undefined), "signed-assertion"),
-    ).resolves.toEqual([{ principalId: "service:token-id", kind: "service" }]);
+    ).resolves.toEqual([PrincipalId.create("service:token-id")]);
   });
 
   it("does not verify an assertion without an Access context", async () => {
@@ -66,7 +67,7 @@ describe("CloudflareAccessAuthenticator", () => {
         accessContext({ user_uuid: "person-id" }),
         "signed",
       ),
-    ).resolves.toEqual([{ principalId: "user:person-id", kind: "user" }]);
+    ).resolves.toEqual([PrincipalId.create("user:person-id")]);
   });
 
   it("accepts consistent service identity sources", async () => {
@@ -79,7 +80,7 @@ describe("CloudflareAccessAuthenticator", () => {
         accessContext({ service_token_id: "token-id" }),
         "signed",
       ),
-    ).resolves.toEqual([{ principalId: "service:token-id", kind: "service" }]);
+    ).resolves.toEqual([PrincipalId.create("service:token-id")]);
   });
 
   it.each(["other-token", null])(
@@ -120,6 +121,31 @@ describe("CloudflareAccessAuthenticator", () => {
       new CloudflareAccessAuthenticator(verifier(null)).authenticate(
         accessContext(undefined),
         "invalid",
+      ),
+    ).resolves.toEqual([]);
+  });
+
+  it("fails closed for malformed service identity even if a human identity is present", async () => {
+    await expect(
+      new CloudflareAccessAuthenticator().authenticate(
+        accessContext({ service_token_id: "bad id", user_uuid: "person-id" }),
+      ),
+    ).resolves.toEqual([]);
+  });
+
+  it("ignores an invalid UUID while retaining a valid email fallback", async () => {
+    await expect(
+      new CloudflareAccessAuthenticator().authenticate(
+        accessContext({ user_uuid: "bad id", email: "operator@example.com" }),
+      ),
+    ).resolves.toEqual([PrincipalId.create("user:operator@example.com")]);
+  });
+
+  it("fails closed for a malformed asserted service identifier", async () => {
+    await expect(
+      new CloudflareAccessAuthenticator(verifier("bad id")).authenticate(
+        accessContext(undefined),
+        "signed",
       ),
     ).resolves.toEqual([]);
   });

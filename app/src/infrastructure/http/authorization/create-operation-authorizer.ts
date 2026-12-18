@@ -15,7 +15,7 @@ export function createOperationAuthorizer(
     }
     if (
       outcome.status === "rejected" ||
-      !outcome.client.scopes.has(requiredScope)
+      !outcome.client.scopes.allows(requiredScope)
     ) {
       return errorResponse(403, "FORBIDDEN", "Insufficient permission");
     }

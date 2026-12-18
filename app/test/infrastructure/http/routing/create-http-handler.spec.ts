@@ -5,6 +5,8 @@ import { createFlagsRouter } from "../../../../src/infrastructure/http/routing/c
 import { createHttpHandler } from "../../../../src/infrastructure/http/routing/create-http-handler";
 import { FlagNotFoundError } from "../../../../src/domain/flags/errors/flag-not-found-error";
 import { InvalidFlagKeyError } from "../../../../src/domain/flags/errors/invalid-flag-key-error";
+import { PrincipalId } from "../../../../src/domain/authorization/principal-id";
+import { GrantedScopes } from "../../../../src/domain/authorization/granted-scopes";
 
 describe("HTTP routing and operation authorization", () => {
   it("hides unexpected failures", async () => {
@@ -51,9 +53,8 @@ describe("HTTP routing and operation authorization", () => {
       const { handler, calls } = setup(async () => ({
         status: "authenticated",
         client: {
-          principalId: "user:test",
-          kind: "user",
-          scopes: new Set([scope]),
+          principalId: PrincipalId.create("user:test"),
+          scopes: new GrantedScopes([scope]),
         },
       }));
 
@@ -77,9 +78,8 @@ describe("HTTP routing and operation authorization", () => {
       const { handler, calls } = setup(async () => ({
         status: "authenticated",
         client: {
-          principalId: "service:test",
-          kind: "service",
-          scopes: new Set([scope]),
+          principalId: PrincipalId.create("service:test"),
+          scopes: new GrantedScopes([scope]),
         },
       }));
 

@@ -1,64 +1,95 @@
 import { describe, expect, it } from "vitest";
-import type { AccessScope } from "../../../src/domain/authorization/access-scope";
 import { AuthorizationPolicy } from "../../../src/domain/authorization/authorization-policy";
+import { GrantedScopes } from "../../../src/domain/authorization/granted-scopes";
+import { PrincipalId } from "../../../src/domain/authorization/principal-id";
 
 describe("AuthorizationPolicy", () => {
   it("chooses the first configured identity, not policy insertion order or a union of grants", () => {
     const policy = new AuthorizationPolicy([
-      ["user:operator@example.com", new Set(["flags:write"])],
-      ["user:person-id", new Set(["flags:read"])],
+      [
+        PrincipalId.create("user:operator@example.com"),
+        new GrantedScopes(["flags:write"]),
+      ],
+      [PrincipalId.create("user:person-id"), new GrantedScopes(["flags:read"])],
     ]);
 
-    expect(
-      policy.resolve([
-        { principalId: "user:person-id", kind: "user" },
-        { principalId: "user:operator@example.com", kind: "user" },
-      ]),
-    ).toEqual({
-      principalId: "user:person-id",
-      kind: "user",
-      scopes: new Set(["flags:read"]),
-    });
+    const result = policy.resolve([
+      PrincipalId.create("user:person-id"),
+      PrincipalId.create("user:operator@example.com"),
+    ]);
+
+    expect(result?.principalId.value).toBe("user:person-id");
+    expect(result?.scopes.toArray()).toEqual(["flags:read"]);
+    expect(result?.scopes.allows("flags:write")).toBe(false);
+    expect(Object.isFrozen(result)).toBe(true);
   });
 
   it("allows an email fallback when the UUID is not configured", () => {
     const policy = new AuthorizationPolicy([
-      ["user:operator@example.com", new Set(["flags:read"])],
+      [
+        PrincipalId.create("user:operator@example.com"),
+        new GrantedScopes(["flags:read"]),
+      ],
     ]);
 
     expect(
       policy.resolve([
-        { principalId: "user:unknown-id", kind: "user" },
-        { principalId: "user:operator@example.com", kind: "user" },
-      ])?.principalId,
+        PrincipalId.create("user:unknown-id"),
+        PrincipalId.create("user:operator@example.com"),
+      ])?.principalId.value,
     ).toBe("user:operator@example.com");
   });
 
   it("rejects unknown principals and empty identity lists", () => {
     const policy = new AuthorizationPolicy([
-      ["service:known", new Set(["flags:evaluate"])],
+      [
+        PrincipalId.create("service:known"),
+        new GrantedScopes(["flags:evaluate"]),
+      ],
     ]);
 
-    expect(
-      policy.resolve([{ principalId: "service:unknown", kind: "service" }]),
-    ).toBeNull();
+    expect(policy.resolve([PrincipalId.create("service:unknown")])).toBeNull();
     expect(policy.resolve([])).toBeNull();
   });
 
-  it("isolates grants from later changes to configuration and returned snapshots", () => {
-    const scopes = new Set<AccessScope>(["flags:read"]);
-    const entries = new Map([["user:person-id", scopes]]);
-    const policy = new AuthorizationPolicy(entries);
-    const identities = [
-      { principalId: "user:person-id", kind: "user" },
-    ] as const;
-    scopes.add("flags:write");
-    entries.clear();
-    const first = policy.resolve(identities);
-    if (first === null) throw new Error("Expected a configured identity");
-    // Even an untyped consumer mutating its snapshot cannot change future grants.
-    (first.scopes as Set<AccessScope>).add("flags:evaluate");
+  it("rejects duplicate principal IDs instead of silently overriding grants", () => {
+    expect(
+      () =>
+        new AuthorizationPolicy([
+          [PrincipalId.create("user:test"), new GrantedScopes(["flags:read"])],
+          [PrincipalId.create("user:test"), new GrantedScopes(["flags:write"])],
+        ]),
+    ).toThrow("Duplicate principal ID");
+  });
 
-    expect(policy.resolve(identities)?.scopes).toEqual(new Set(["flags:read"]));
+  it("permits an empty policy and an explicit deny-all grant internally", () => {
+    expect(
+      new AuthorizationPolicy([]).resolve([PrincipalId.create("user:test")]),
+    ).toBeNull();
+
+    const policy = new AuthorizationPolicy([
+      [PrincipalId.create("user:test"), new GrantedScopes([])],
+    ]);
+    expect(
+      policy
+        .resolve([PrincipalId.create("user:test")])
+        ?.scopes.allows("flags:read"),
+    ).toBe(false);
+  });
+
+  it("does not grant a scope added to an external copy after policy construction", () => {
+    const configuredScopes = ["flags:read"] as Array<
+      "flags:read" | "flags:write"
+    >;
+    const policy = new AuthorizationPolicy([
+      [PrincipalId.create("user:test"), new GrantedScopes(configuredScopes)],
+    ]);
+    configuredScopes.push("flags:write");
+
+    expect(
+      policy
+        .resolve([PrincipalId.create("user:test")])
+        ?.scopes.allows("flags:write"),
+    ).toBe(false);
   });
 });

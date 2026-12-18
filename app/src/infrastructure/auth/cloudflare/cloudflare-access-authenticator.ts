@@ -1,4 +1,4 @@
-import type { ClientIdentity } from "../../../domain/authorization/client-identity";
+import { PrincipalId } from "../../../domain/authorization/principal-id";
 
 type AccessContext = Pick<CloudflareAccessContext, "getIdentity">;
 
@@ -15,7 +15,7 @@ export class CloudflareAccessAuthenticator {
   async authenticate(
     access: (AccessContext & Pick<CloudflareAccessContext, "aud">) | undefined,
     assertion?: string | null,
-  ): Promise<ReadonlyArray<ClientIdentity>> {
+  ): Promise<ReadonlyArray<PrincipalId>> {
     if (access === undefined) return [];
 
     const identity = await access.getIdentity();
@@ -29,7 +29,14 @@ export class CloudflareAccessAuthenticator {
           assertion,
           access.aud,
         );
-        if (`service:${assertedClientId}` !== identityService.principalId) {
+        const assertedPrincipal =
+          assertedClientId === null || assertedClientId === undefined
+            ? null
+            : PrincipalId.from("service", assertedClientId);
+        if (
+          assertedPrincipal === null ||
+          !identityService.equals(assertedPrincipal)
+        ) {
           return [];
         }
       }
@@ -41,34 +48,34 @@ export class CloudflareAccessAuthenticator {
       assertion,
       access.aud,
     );
-    return assertedClientId === null || assertedClientId === undefined
-      ? []
-      : [{ principalId: `service:${assertedClientId}`, kind: "service" }];
+    const assertedPrincipal =
+      assertedClientId === null || assertedClientId === undefined
+        ? null
+        : PrincipalId.from("service", assertedClientId);
+    return assertedPrincipal === null ? [] : [assertedPrincipal];
   }
 }
 
 function resolveIdentityPrincipals(
   identity: CloudflareAccessIdentity | undefined,
-): Array<ClientIdentity> {
-  const principals: Array<ClientIdentity> = [];
+): Array<PrincipalId> {
+  const principals: Array<PrincipalId> = [];
   const identityServiceTokenId = readNonEmptyString(identity?.service_token_id);
   if (identityServiceTokenId !== null) {
-    return [
-      {
-        principalId: `service:${identityServiceTokenId}`,
-        kind: "service",
-      },
-    ];
+    const principal = PrincipalId.from("service", identityServiceTokenId);
+    return principal === null ? [] : [principal];
   }
 
   const userId = readNonEmptyString(identity?.user_uuid);
   if (userId !== null) {
-    principals.push({ principalId: `user:${userId}`, kind: "user" });
+    const principal = PrincipalId.from("user", userId);
+    if (principal !== null) principals.push(principal);
   }
 
   const email = readNonEmptyString(identity?.email);
   if (email !== null) {
-    principals.push({ principalId: `user:${email}`, kind: "user" });
+    const principal = PrincipalId.from("user", email);
+    if (principal !== null) principals.push(principal);
   }
 
   return principals;

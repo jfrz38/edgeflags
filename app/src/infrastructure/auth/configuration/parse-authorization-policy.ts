@@ -1,5 +1,7 @@
 import { isAccessScope } from "../../../domain/authorization/access-scope";
 import { AuthorizationPolicy } from "../../../domain/authorization/authorization-policy";
+import { GrantedScopes } from "../../../domain/authorization/granted-scopes";
+import { PrincipalId } from "../../../domain/authorization/principal-id";
 
 export function parseAuthorizationPolicy(
   serializedPolicy: string,
@@ -21,7 +23,10 @@ export function parseAuthorizationPolicy(
   }
 
   const entries = Object.entries(value).map(([principalId, scopes]) => {
-    if (!/^(user|service):[^\s:][^\s]*$/.test(principalId)) {
+    let principal: PrincipalId;
+    try {
+      principal = PrincipalId.create(principalId);
+    } catch {
       throw new Error("Authorization policy contains an invalid principal");
     }
     if (
@@ -33,7 +38,7 @@ export function parseAuthorizationPolicy(
       throw new Error("Authorization policy contains invalid scopes");
     }
 
-    return [principalId, new Set(scopes)] as const;
+    return [principal, new GrantedScopes(scopes)] as const;
   });
 
   return new AuthorizationPolicy(entries);

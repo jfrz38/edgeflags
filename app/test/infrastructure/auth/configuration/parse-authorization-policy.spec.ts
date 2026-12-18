@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseAuthorizationPolicy } from "../../../../src/infrastructure/auth/configuration/parse-authorization-policy";
+import { PrincipalId } from "../../../../src/domain/authorization/principal-id";
 
 describe("parseAuthorizationPolicy", () => {
   it("translates configured principals and grants into a provider-independent policy", () => {
@@ -8,9 +9,10 @@ describe("parseAuthorizationPolicy", () => {
     );
 
     expect(
-      policy.resolve([{ principalId: "service:token-id", kind: "service" }])
-        ?.scopes,
-    ).toEqual(new Set(["flags:read", "flags:evaluate"]));
+      policy
+        .resolve([PrincipalId.create("service:token-id")])
+        ?.scopes.toArray(),
+    ).toEqual(["flags:read", "flags:evaluate"]);
   });
 
   it.each([
@@ -20,6 +22,7 @@ describe("parseAuthorizationPolicy", () => {
     ["[]", "at least one principal"],
     [JSON.stringify({ invalid: ["flags:read"] }), "invalid principal"],
     [JSON.stringify({ "audience:test": ["flags:read"] }), "invalid principal"],
+    [JSON.stringify({ "user:bad id": ["flags:read"] }), "invalid principal"],
     [JSON.stringify({ "user:test": [] }), "invalid scopes"],
     [JSON.stringify({ "user:test": ["unknown"] }), "invalid scopes"],
     [
