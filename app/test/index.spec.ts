@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import worker from "../src/index";
-import { CloudflareAccessAssertionVerifier } from "../src/infrastructure/auth/cloudflare-access-assertion-verifier";
+import { CloudflareAccessAssertionVerifier } from "../src/infrastructure/auth/cloudflare/cloudflare-access-assertion-verifier";
 
 beforeAll(() => {
   vi.spyOn(
@@ -121,6 +121,56 @@ describe("EdgeFlags Worker", () => {
         code: "INTERNAL_ERROR",
         message: "An internal error occurred",
       },
+    });
+  });
+
+  it.each(["%", "%FF", "invalid%2Fkey"])(
+    "rejects the malformed or invalid encoded flag key %s",
+    async (rawKey) => {
+      const response = await request("GET", `/flags/${rawKey}`);
+
+      expect(response.status).toBe(400);
+      await expect(response.json()).resolves.toMatchObject({
+        error: { code: "INVALID_FLAG_KEY" },
+      });
+    },
+  );
+
+  it("keeps the public status route independent from invalid security configuration", async () => {
+    const response = await worker.fetch(
+      new Request("https://edgeflags.test/"),
+      {
+        ...env,
+        ACCESS_ENFORCEMENT_ENABLED: "true",
+        AUTHORIZATION_POLICY: "invalid",
+      },
+      {
+        access: { aud: "test", getIdentity: async () => undefined },
+      } as unknown as ExecutionContext,
+    );
+
+    expect(response.status).toBe(200);
+  });
+
+  it("fails closed without leaking malformed security configuration", async () => {
+    const response = await worker.fetch(
+      new Request("https://edgeflags.test/flags/test"),
+      {
+        ...env,
+        ACCESS_ENFORCEMENT_ENABLED: "true",
+        AUTHORIZATION_POLICY: "invalid",
+      },
+      {
+        access: {
+          aud: "test",
+          getIdentity: async () => ({ user_uuid: "test" }),
+        },
+      } as unknown as ExecutionContext,
+    );
+
+    expect(response.status).toBe(500);
+    await expect(response.json()).resolves.toEqual({
+      error: { code: "INTERNAL_ERROR", message: "An internal error occurred" },
     });
   });
 
