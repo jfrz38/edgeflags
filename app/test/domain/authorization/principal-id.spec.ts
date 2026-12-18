@@ -42,6 +42,13 @@ describe("PrincipalId", () => {
     expect(PrincipalId.from("user", "")).toBeNull();
   });
 
+  it("distinguishes an invalid full identifier without exceptions", () => {
+    expect(PrincipalId.tryCreate("user:person-id")).toEqual(
+      PrincipalId.create("user:person-id"),
+    );
+    expect(PrincipalId.tryCreate("unknown:person-id")).toBeNull();
+  });
+
   it("does not allow a caller to change the value or derived kind", () => {
     const principal = PrincipalId.create("user:person-id");
 

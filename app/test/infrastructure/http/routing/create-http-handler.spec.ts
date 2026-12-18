@@ -125,6 +125,26 @@ describe("HTTP routing and operation authorization", () => {
   });
 
   it.each([
+    ["POST", "/flags/test", "GET, PUT, DELETE"],
+    ["PUT", "/evaluate/test", "GET"],
+  ] as const)(
+    "preserves the Allow header for %s %s",
+    async (method, path, allowed) => {
+      const { handler, calls } = setup(async () => {
+        throw new Error("must not authenticate");
+      });
+
+      const response = await handler(
+        new Request(`https://edgeflags.test${path}`, { method }),
+      );
+
+      expect(response.status).toBe(405);
+      expect(response.headers.get("Allow")).toBe(allowed);
+      expect(calls).toEqual([]);
+    },
+  );
+
+  it.each([
     [new InvalidFlagKeyError(), 400, "INVALID_FLAG_KEY"],
     [new FlagNotFoundError("test"), 404, "FLAG_NOT_FOUND"],
   ] as const)("centrally maps %s", async (error, status, code) => {

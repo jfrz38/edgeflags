@@ -174,6 +174,33 @@ describe("EdgeFlags Worker", () => {
     });
   });
 
+  it("rejects malformed Access service identity instead of falling back to a valid assertion", async () => {
+    const response = await worker.fetch(
+      new Request("https://edgeflags.test/flags/test", {
+        headers: { "Cf-Access-Jwt-Assertion": "signed-access-assertion" },
+      }),
+      {
+        ...env,
+        ACCESS_ENFORCEMENT_ENABLED: "true",
+        ACCESS_ISSUER: "https://edgeflags.cloudflareaccess.com",
+        AUTHORIZATION_POLICY: JSON.stringify({
+          "service:local-test-token": ["flags:read"],
+        }),
+      },
+      {
+        access: {
+          aud: "local-development",
+          getIdentity: async () => ({ service_token_id: "bad id" }),
+        },
+      } as unknown as ExecutionContext,
+    );
+
+    expect(response.status).toBe(403);
+    await expect(response.json()).resolves.toMatchObject({
+      error: { code: "FORBIDDEN" },
+    });
+  });
+
   it.each([
     ["not json", "malformed JSON"],
     [JSON.stringify({ enabled: "true" }), "a non-boolean value"],

@@ -67,25 +67,23 @@ function parsePersistedFlag(value: string): PersistedFlagV1 {
     throw new InvalidPersistedFlagError();
   }
 
-  const keys = Object.keys(candidate);
+  const record = candidate as Record<string, unknown>;
+  const keys = Object.keys(record);
   if (
     keys.length !== 3 ||
-    !keys.includes("version") ||
-    !keys.includes("key") ||
-    !keys.includes("enabled") ||
-    !("version" in candidate) ||
-    candidate.version !== 1 ||
-    !("key" in candidate) ||
-    typeof candidate.key !== "string" ||
-    !("enabled" in candidate) ||
-    typeof candidate.enabled !== "boolean"
+    !Object.hasOwn(record, "version") ||
+    !Object.hasOwn(record, "key") ||
+    !Object.hasOwn(record, "enabled") ||
+    record.version !== 1 ||
+    typeof record.key !== "string" ||
+    typeof record.enabled !== "boolean"
   ) {
     throw new InvalidPersistedFlagError();
   }
 
   return {
     version: 1,
-    key: candidate.key,
-    enabled: candidate.enabled,
+    key: record.key,
+    enabled: record.enabled,
   };
 }

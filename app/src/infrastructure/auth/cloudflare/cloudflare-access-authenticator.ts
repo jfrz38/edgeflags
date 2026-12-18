@@ -9,6 +9,11 @@ type AccessAssertionVerifier = Readonly<{
   ): Promise<string | null>;
 }>;
 
+type AccessIdentity =
+  | Readonly<{ kind: "absent" | "invalid" }>
+  | Readonly<{ kind: "human"; principals: ReadonlyArray<PrincipalId> }>
+  | Readonly<{ kind: "service"; principal: PrincipalId }>;
+
 export class CloudflareAccessAuthenticator {
   constructor(private readonly assertionVerifier?: AccessAssertionVerifier) {}
 
@@ -18,67 +23,76 @@ export class CloudflareAccessAuthenticator {
   ): Promise<ReadonlyArray<PrincipalId>> {
     if (access === undefined) return [];
 
-    const identity = await access.getIdentity();
-    const identityPrincipals = resolveIdentityPrincipals(identity);
-    if (identityPrincipals.length > 0) {
-      const identityService = identityPrincipals.find(
-        (principal) => principal.kind === "service",
-      );
-      if (identityService !== undefined && assertion) {
-        const assertedClientId = await this.assertionVerifier?.verify(
+    const identity = resolveAccessIdentity(await access.getIdentity());
+    switch (identity.kind) {
+      case "invalid":
+        return [];
+      case "human":
+        return identity.principals;
+      case "service": {
+        if (!assertion) return [identity.principal];
+        const assertedPrincipal = await this.verifyServiceAssertion(
           assertion,
           access.aud,
         );
-        const assertedPrincipal =
-          assertedClientId === null || assertedClientId === undefined
-            ? null
-            : PrincipalId.from("service", assertedClientId);
-        if (
-          assertedPrincipal === null ||
-          !identityService.equals(assertedPrincipal)
-        ) {
-          return [];
-        }
+        return assertedPrincipal?.equals(identity.principal)
+          ? [identity.principal]
+          : [];
       }
-
-      return identityPrincipals;
+      case "absent": {
+        const principal = await this.verifyServiceAssertion(
+          assertion,
+          access.aud,
+        );
+        return principal === null ? [] : [principal];
+      }
     }
+  }
 
-    const assertedClientId = await this.assertionVerifier?.verify(
-      assertion,
-      access.aud,
-    );
-    const assertedPrincipal =
-      assertedClientId === null || assertedClientId === undefined
-        ? null
-        : PrincipalId.from("service", assertedClientId);
-    return assertedPrincipal === null ? [] : [assertedPrincipal];
+  private async verifyServiceAssertion(
+    assertion: string | null | undefined,
+    audience: string,
+  ): Promise<PrincipalId | null> {
+    if (!assertion || this.assertionVerifier === undefined) return null;
+    const clientId = await this.assertionVerifier.verify(assertion, audience);
+    return clientId === null ? null : PrincipalId.from("service", clientId);
   }
 }
 
-function resolveIdentityPrincipals(
+function resolveAccessIdentity(
   identity: CloudflareAccessIdentity | undefined,
-): Array<PrincipalId> {
-  const principals: Array<PrincipalId> = [];
-  const identityServiceTokenId = readNonEmptyString(identity?.service_token_id);
-  if (identityServiceTokenId !== null) {
-    const principal = PrincipalId.from("service", identityServiceTokenId);
-    return principal === null ? [] : [principal];
+): AccessIdentity {
+  if (identity === undefined) return { kind: "absent" };
+
+  if (
+    identity.service_token_id !== undefined &&
+    identity.service_token_id !== null
+  ) {
+    const serviceId = readNonEmptyString(identity.service_token_id);
+    const principal =
+      serviceId === null ? null : PrincipalId.from("service", serviceId);
+    return principal === null
+      ? { kind: "invalid" }
+      : { kind: "service", principal };
   }
 
-  const userId = readNonEmptyString(identity?.user_uuid);
+  const principals: Array<PrincipalId> = [];
+  const userId = readNonEmptyString(identity.user_uuid);
   if (userId !== null) {
     const principal = PrincipalId.from("user", userId);
     if (principal !== null) principals.push(principal);
   }
 
-  const email = readNonEmptyString(identity?.email);
+  const email = readNonEmptyString(identity.email);
   if (email !== null) {
     const principal = PrincipalId.from("user", email);
     if (principal !== null) principals.push(principal);
   }
 
-  return principals;
+  if (principals.length > 0) return { kind: "human", principals };
+  return identity.user_uuid != null || identity.email != null
+    ? { kind: "invalid" }
+    : { kind: "absent" };
 }
 
 function readNonEmptyString(value: unknown): string | null {

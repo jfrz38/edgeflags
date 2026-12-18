@@ -10,10 +10,42 @@ type FlagActions = Readonly<{
   evaluate(key: string): Promise<Response>;
 }>;
 
+type Operation = Readonly<{
+  scope: AccessScope;
+  handle(request: Request, key: string): Promise<Response>;
+}>;
+
 export function createFlagsRouter(
   actions: FlagActions,
   authorize: (scope: AccessScope) => Promise<Response | null>,
 ) {
+  const flagOperations = new Map<string, Operation>([
+    [
+      "GET",
+      { scope: "flags:read", handle: (_request, key) => actions.get(key) },
+    ],
+    [
+      "PUT",
+      {
+        scope: "flags:write",
+        handle: (request, key) => actions.put(request, key),
+      },
+    ],
+    [
+      "DELETE",
+      { scope: "flags:write", handle: (_request, key) => actions.delete(key) },
+    ],
+  ]);
+  const evaluationOperations = new Map<string, Operation>([
+    [
+      "GET",
+      {
+        scope: "flags:evaluate",
+        handle: (_request, key) => actions.evaluate(key),
+      },
+    ],
+  ]);
+
   return async (
     request: Request,
     pathname: string,
@@ -21,32 +53,23 @@ export function createFlagsRouter(
     try {
       const flagKey = matchKeyRoute(pathname, "/flags/");
       if (flagKey !== null) {
-        switch (request.method) {
-          case "GET":
-            return (
-              (await authorize("flags:read")) ?? (await actions.get(flagKey))
-            );
-          case "PUT":
-            return (
-              (await authorize("flags:write")) ??
-              (await actions.put(request, flagKey))
-            );
-          case "DELETE":
-            return (
-              (await authorize("flags:write")) ??
-              (await actions.delete(flagKey))
-            );
-          default:
-            return methodNotAllowed("GET, PUT, DELETE");
-        }
+        return await executeOperation(
+          flagOperations,
+          "GET, PUT, DELETE",
+          request,
+          flagKey,
+          authorize,
+        );
       }
 
       const evaluationKey = matchKeyRoute(pathname, "/evaluate/");
       if (evaluationKey !== null) {
-        if (request.method !== "GET") return methodNotAllowed("GET");
-        return (
-          (await authorize("flags:evaluate")) ??
-          (await actions.evaluate(evaluationKey))
+        return await executeOperation(
+          evaluationOperations,
+          "GET",
+          request,
+          evaluationKey,
+          authorize,
         );
       }
       return null;
@@ -54,4 +77,18 @@ export function createFlagsRouter(
       return mapExpectedError(error);
     }
   };
+}
+
+async function executeOperation(
+  operations: ReadonlyMap<string, Operation>,
+  allowedMethods: string,
+  request: Request,
+  key: string,
+  authorize: (scope: AccessScope) => Promise<Response | null>,
+): Promise<Response> {
+  const operation = operations.get(request.method);
+  if (operation === undefined) return methodNotAllowed(allowedMethods);
+
+  const denial = await authorize(operation.scope);
+  return denial ?? (await operation.handle(request, key));
 }

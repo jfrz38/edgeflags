@@ -26,4 +26,8 @@ describe("GrantedScopes", () => {
       "Invalid access scopes",
     );
   });
+
+  it("rejects untyped external input", () => {
+    expect(() => new GrantedScopes([null])).toThrow("Invalid access scopes");
+  });
 });

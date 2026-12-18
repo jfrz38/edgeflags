@@ -133,6 +133,32 @@ describe("CloudflareAccessAuthenticator", () => {
     ).resolves.toEqual([]);
   });
 
+  it("does not fall back to a valid service assertion when the Access service identity is malformed", async () => {
+    const authenticator = new CloudflareAccessAuthenticator(
+      verifier("authorized-token"),
+    );
+
+    await expect(
+      authenticator.authenticate(
+        accessContext({ service_token_id: "bad id", user_uuid: "person-id" }),
+        "signed-assertion",
+      ),
+    ).resolves.toEqual([]);
+  });
+
+  it("does not fall back to a service assertion when all provided human identities are malformed", async () => {
+    const authenticator = new CloudflareAccessAuthenticator(
+      verifier("authorized-token"),
+    );
+
+    await expect(
+      authenticator.authenticate(
+        accessContext({ user_uuid: "bad id", email: "bad email" }),
+        "signed-assertion",
+      ),
+    ).resolves.toEqual([]);
+  });
+
   it("ignores an invalid UUID while retaining a valid email fallback", async () => {
     await expect(
       new CloudflareAccessAuthenticator().authenticate(
