@@ -84,18 +84,21 @@ concerns: an authenticated client can still exceed its allowed request rate.
 
 ### TypeScript Worker
 
-The Worker is the application boundary. Its planned responsibilities are:
+The Worker is the application boundary. Its current responsibilities are:
 
 - parse and validate HTTP requests,
-- authenticate clients and authorize operations when security is introduced,
+- authenticate clients and authorize operations,
 - coordinate feature flag persistence,
 - evaluate flags,
 - map application outcomes to HTTP responses, and
-- emit the telemetry supported by the selected observability path.
+- keep technical failures out of public responses.
 
-Business rules should remain testable independently from Cloudflare request and
-storage APIs. The exact internal module structure will be selected while the
-application is implemented rather than prescribed in advance.
+Telemetry remains a target capability rather than an implemented responsibility.
+
+Business rules are testable independently from Cloudflare request and storage
+APIs. The core is organized into `flags` and `authorization` modules inside
+the existing architectural layers. These are cohesive functional modules, not
+separately deployed services or independently defined bounded contexts.
 
 The implemented core follows these organization conventions:
 
@@ -107,6 +110,98 @@ The implemented core follows these organization conventions:
 These conventions favor small, directly named units over service files that
 group unrelated operations. The dependency direction remains infrastructure to
 application to domain regardless of file size.
+
+### Internal modules and dependency boundaries
+
+```text
+app/src/
+  domain/
+    flags/
+      errors/
+      ports/flag-repository.ts
+      feature-flag.ts
+      flag-key.ts
+    authorization/
+      access-scope.ts
+      authorization-policy.ts
+      client-authentication.ts
+      client-identity.ts
+      client-kind.ts
+  application/
+    flags/                  # GetFlag, PutFlag, DeleteFlag, EvaluateFlag
+    authorization/          # ResolveClientAuthentication
+  infrastructure/
+    auth/
+      cloudflare/           # identity verification and translation
+      configuration/        # serialized authorization policy parsing
+    persistence/flags/kv/   # storage format and KV implementation
+    http/
+      authorization/        # operation protection and HTTP denials
+      flags/                # one handler per operation, request adaptation
+      responses/            # technical HTTP error responses
+      routing/              # global and flag-resource routing
+      status/               # public service status
+    composition/            # explicit dependency wiring and runtime environment
+  index.ts                  # Worker entry point
+```
+
+**Domain** owns the flag key invariant, flag model, functional errors,
+repository port and provider-independent authorization policy. An interface is
+not automatically a port: `FeatureFlag` describes a domain model, whereas
+`FlagRepository` describes the storage capability needed by application.
+`ClientIdentity` is a verified internal identity; `ClientAuthentication` adds
+the effective grants for this request. Neither contains provider claims.
+
+**Application** coordinates use cases. Flag operations depend on the repository
+port, not KV. Evaluation reads through that port directly rather than invoking
+the public definition-reading use case. `PutFlagResult` remains an application
+result because `created` describes the outcome of that operation, not a
+property of the flag. `ResolveClientAuthentication.dispatch` resolves verified
+candidate identities through the authorization policy.
+
+**Infrastructure** implements the ports and translates external formats. The
+Cloudflare authenticator returns ordered internal candidate identities without
+granting permissions. Configuration parsing turns the serialized policy into a
+domain policy; JSON validation and configuration failures stay outside the core.
+The domain policy chooses the first configured candidate, without merging
+grants from other identities. It copies configured and returned scope sets so
+mutating one snapshot cannot change later authorization decisions.
+
+HTTP authorization checks the required scope before invoking an operation.
+The resource router delegates to operation handlers; it does not construct use
+cases or receive Cloudflare types. Each handler constructs its domain inputs
+and maps its output explicitly. Expected flag errors are mapped once around
+flag routing; unexpected errors reach the generic outer HTTP boundary.
+
+`index.ts` delegates wiring to `infrastructure/composition`. Composition binds
+each operation handler to its own use case and connects the provider adapter,
+policy and HTTP authorization. Authentication and policy parsing stay lazy:
+the public status route, unknown routes, unsupported methods and disabled
+enforcement do not require valid authentication configuration.
+
+The existing `make architecture` CI gate checks layer dependencies using
+`app/clean-architecture.json`; `make lint` remains the established Biome check.
+No second linter is introduced. Passing the layer gate is not proof of
+functional-module isolation or authorization correctness: those still require
+import review and behavior tests. Tests remain under `app/test/`, reflecting
+the module and layer paths.
+
+### Error ownership
+
+| Error | Owner | Meaning and HTTP adaptation |
+| --- | --- | --- |
+| `InvalidFlagKeyError` | `domain/flags/errors` | Invalid flag identifier; mapped to `400 INVALID_FLAG_KEY`. |
+| `FlagNotFoundError` | `domain/flags/errors` | Requested flag does not exist; mapped to `404 FLAG_NOT_FOUND`. |
+| `InvalidPersistedFlagError` | `infrastructure/persistence/flags/kv` | Corrupt or unsupported stored record; hidden behind `500 INTERNAL_ERROR`. |
+| Invalid authorization configuration or unexpected provider failure | Infrastructure | Technical/configuration failure; hidden behind `500 INTERNAL_ERROR`. |
+
+Error placement follows meaning, not the location of the `throw`. A use case
+can report a domain failure, and a storage adapter must not turn corrupt JSON
+or an unsupported storage version into a client validation failure. There is
+no universal domain-error superclass or global bucket for every exception.
+
+The reasons and alternatives for this structure are recorded in
+[ADR 0006](adr/0006-organize-the-core-with-modular-hexagonal-boundaries.md).
 
 ### Cloudflare KV
 
@@ -188,9 +283,17 @@ Request schemas, responses, status codes, and errors are specified in
 
 ## Storage model
 
-The current implementation uses `KvFlagRepository` behind the application
-storage boundary. The Worker receives the `FLAGS_KV` binding from its runtime;
-domain and application code do not import Cloudflare APIs.
+The current implementation uses `KvFlagRepository` to implement the
+`domain/flags/ports/FlagRepository` storage boundary consumed by application.
+The Worker receives the `FLAGS_KV` binding from its runtime; domain and
+application code do not import Cloudflare APIs.
+
+The port exposes `find`, `save` and `delete` as a cohesive collection of flags.
+The KV adapter owns all three operations and their common storage format.
+There is no inheritance hierarchy or class per persistence operation. If
+consumers eventually need independently substitutable capabilities, independent
+ports and composition are an option; extending a full repository would not
+remove its unwanted capabilities.
 
 The current KV key format is:
 
@@ -239,6 +342,8 @@ Cloudflare details do not enter application or domain code.
 
 EdgeFlags owns method-level authorization through `flags:read`, `flags:write`,
 and `flags:evaluate`. The environment authorization policy is a Worker secret.
+Its representation is parsed by infrastructure and its principal-to-scope
+selection belongs to the provider-independent authorization policy.
 Missing identity, malformed policy, unknown principals, and insufficient scopes
 fail closed. Access Service Tokens provide automation credentials and are
 created outside Terraform so their one-time Client Secrets do not enter remote
@@ -247,9 +352,16 @@ the stable Service Token Client ID exposed by Access; an application audience is
 never treated as a client identity.
 
 ```text
-Client -> Cloudflare Access -> Access identity -> scope policy
-       -> HTTP handler -> use case -> environment KV namespace
+Client -> Cloudflare Access -> verified internal candidate identities
+       -> ResolveClientAuthentication -> AuthorizationPolicy
+       -> HTTP scope check -> flag handler -> use case -> repository port -> KV
 ```
+
+For compatibility, an absent Access context maps to `401 UNAUTHENTICATED`;
+an existing context with an unrecognized/unconfigured identity or insufficient
+grants maps to `403 FORBIDDEN`. The refactor does not reclassify invalid
+assertions or change the public denial contract. Technical verification and
+configuration failures remain generic internal errors.
 
 Authentication does not imply ownership. All authorized clients in an
 environment operate on its shared flags. Multi-tenancy and per-user KV
