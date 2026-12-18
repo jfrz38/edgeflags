@@ -221,9 +221,6 @@ can report a domain failure, and a storage adapter must not turn corrupt JSON
 or an unsupported storage version into a client validation failure. There is
 no universal domain-error superclass or global bucket for every exception.
 
-The reasons and alternatives for this structure are recorded in
-[ADR 0006](adr/0006-organize-the-core-with-modular-hexagonal-boundaries.md).
-
 ### Cloudflare KV
 
 KV is the implemented persistent store for feature flags. It is selected for its
