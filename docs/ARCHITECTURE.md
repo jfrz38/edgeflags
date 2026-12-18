@@ -200,12 +200,27 @@ policy and HTTP authorization. Authentication and policy parsing stay lazy:
 the public status route, unknown routes, unsupported methods and disabled
 enforcement do not require valid authentication configuration.
 
-The existing `make architecture` CI gate checks layer dependencies using
-`app/clean-architecture.json`; `make lint` remains the established Biome check.
-No second linter is introduced. Passing the layer gate is not proof of
-functional-module isolation or authorization correctness: those still require
-import review and behavior tests. Tests remain under `app/test/`, reflecting
-the module and layer paths.
+### Enforced source boundaries
+
+`make architecture` runs the existing Clean Architecture Highlighter check and
+architecture tests against production files in `app/src`. Both the layer gate
+and ArchUnitTS check that domain does not depend on application or
+infrastructure and that application does not depend on infrastructure.
+ArchUnitTS also checks that the `auth`, `http`, and `persistence` infrastructure
+modules do not import one another and that production imports contain no
+cycles. The use-case tests inspect the five current application use-case
+classes and check that `dispatch` is each one's only public method. The Worker
+entrypoint and `infrastructure/composition` may compose modules; they are not
+subject to the adapter-isolation checks.
+
+The architecture tests do not enforce naming conventions, imports of external
+packages or ambient runtime types, or isolation between the cohesive `flags`
+and `authorization` functional modules. Tests under `app/test` are excluded
+from these source-boundary checks. The pull-request Application job runs
+`make architecture` independently of the functional tests. Passing these
+checks does not prove authorization correctness; behavior tests protect it.
+`make lint` remains the established Biome check, without a second linter.
+Tests remain under `app/test/`, reflecting the module and layer paths.
 
 ### Error ownership
 
