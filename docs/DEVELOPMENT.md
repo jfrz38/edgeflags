@@ -461,15 +461,22 @@ Workers runtime.
 ### Coverage and mutation testing
 
 `make test-coverage` runs the full application suite, including Worker integration
-tests, with V8 coverage. The initial local baseline was **99.21% lines**
-(254/256), measured with `make test-coverage` on 2026-12-19. The minimum is
-**99% lines** in `app/vitest.config.ts`, including `app/src/**/*.ts`; it is a
-regression guard, not a goal for new code. The PR application job runs this
-target **instead of** the uninstrumented `make test`, avoiding a duplicate test
-run. In a local comparison, `make test` took 7.39 seconds and the initial
-coverage run took 11.87 seconds (about 4.5 seconds more, excluding tool setup).
-The incremental cost in CI has not been measured separately; revisit this gate
-if its real cost is materially higher.
+tests, with V8 coverage. On 2026-12-19, the local result after testing additional
+security paths was **99.21% lines** (253/255), **99.25% statements** (268/270),
+**98.93% branches** (185/187), and **100% functions** (75/75). The global
+minimums in `app/vitest.config.ts` are **99% lines, 99% statements, 95%
+branches, and 95% functions** across `app/src/**/*.ts`. They are regression
+guards, not targets for artificial tests. The remaining two uncovered lines
+rethrow unexpected errors in the authorization-policy parser and flag-key
+decoder; tests do not manufacture those failures just to reach 100%.
+`make check` and the PR application job run `make test-coverage` instead of
+the uninstrumented `make test`, avoiding a duplicate test run. `make test`
+remains available for fast local feedback. In an initial local comparison,
+`make test` took 7.39 seconds and the initial coverage run took 11.87 seconds
+(about 4.5 seconds more, excluding tool setup). The incremental cost in CI has
+not been measured separately; revisit this gate if its real cost is materially
+higher. This metric covers the TypeScript Worker, not Node scripts in `infra/`
+or Terraform.
 
 `make test-mutation` runs StrykerJS incrementally, and
 `make test-mutation-full` re-evaluates every mutant. Both commands mutate

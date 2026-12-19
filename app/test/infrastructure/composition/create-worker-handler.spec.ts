@@ -1,6 +1,7 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { createWorkerHandler } from "../../../src/infrastructure/composition/create-worker-handler";
+import type { RuntimeEnv } from "../../../src/infrastructure/composition/runtime-env";
 
 describe("Worker security composition", () => {
   it.each([
@@ -153,6 +154,45 @@ describe("Worker security composition", () => {
       error: { code: "INTERNAL_ERROR", message: "An internal error occurred" },
     });
   });
+
+  it.each([
+    ["authorization policy", { AUTHORIZATION_POLICY: undefined }, null],
+    [
+      "Access issuer",
+      {
+        AUTHORIZATION_POLICY: JSON.stringify({
+          "service:token-id": ["flags:read"],
+        }),
+        ACCESS_ISSUER: undefined,
+      },
+      "signed-assertion",
+    ],
+  ] as const)(
+    "fails closed without a configured %s",
+    async (_configuration, overrides, assertion) => {
+      const handle = createWorkerHandler(
+        {
+          ...env,
+          ACCESS_ENFORCEMENT_ENABLED: "true",
+          ...overrides,
+        } as unknown as RuntimeEnv,
+        accessContext({ service_token_id: "token-id" }),
+        assertion,
+      );
+
+      const response = await handle(
+        new Request("https://edgeflags.test/flags/secured"),
+      );
+
+      expect(response.status).toBe(500);
+      await expect(response.json()).resolves.toEqual({
+        error: {
+          code: "INTERNAL_ERROR",
+          message: "An internal error occurred",
+        },
+      });
+    },
+  );
 });
 
 function accessContext(
