@@ -27,6 +27,7 @@ describe("PrincipalId", () => {
     "user:",
     "service: ",
     "other:id",
+    "prefixuser:id",
     "user:bad id",
     "service::id",
     "user:id\n",

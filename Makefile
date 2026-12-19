@@ -21,7 +21,7 @@ install: ## Install application dependencies from the lockfile
 dev: ## Start the Worker locally
 	$(MISE) run dev
 
-.PHONY: architecture format format-check lint typecheck test worker-infra-test security pre-commit check
+.PHONY: architecture format format-check lint typecheck test test-coverage test-mutation test-mutation-full worker-infra-test security pre-commit check
 architecture: ## Check application architecture boundaries
 	$(MISE) run architecture
 
@@ -39,6 +39,15 @@ typecheck: ## Type-check the Worker and tests
 
 test: ## Run application tests
 	$(MISE) run test
+
+test-coverage: ## Measure application test coverage
+	$(MISE) run test-coverage
+
+test-mutation: ## Run incremental domain and application mutation tests
+	$(MISE) run test-mutation
+
+test-mutation-full: ## Rerun all domain and application mutants without cached results
+	$(MISE) run test-mutation-full
 
 worker-infra-test: ## Test Terraform output binding with the local Worker and KV runtime
 	$(MISE) exec -- node --test infra/scripts/tests/*.test.mjs

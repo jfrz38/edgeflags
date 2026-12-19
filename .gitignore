@@ -3,6 +3,8 @@
 app/node_modules/
 app/.wrangler/
 app/coverage/
+app/reports/
+app/.stryker-tmp/
 app/worker-configuration.d.ts
 app/wrangler.dev.toml
 app/wrangler.prod.toml

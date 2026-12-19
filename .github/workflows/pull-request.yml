@@ -39,7 +39,7 @@ jobs:
           make format-check
           make lint
           make typecheck
-          make test
+          make test-coverage
           make worker-infra-test
 
   infrastructure:

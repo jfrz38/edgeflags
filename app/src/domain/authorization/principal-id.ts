@@ -24,8 +24,7 @@ export class PrincipalId {
   }
 
   static tryCreate(value: string): PrincipalId | null {
-    const match = PRINCIPAL_ID_PATTERN.exec(value);
-    if (match === null || match[0] !== value) return null;
+    if (!PRINCIPAL_ID_PATTERN.test(value)) return null;
     return new PrincipalId(value);
   }
 

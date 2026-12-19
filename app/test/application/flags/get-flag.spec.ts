@@ -23,4 +23,12 @@ describe("GetFlag", () => {
       new FlagNotFoundError("absent"),
     );
   });
+
+  it("identifies the missing flag in the error message", async () => {
+    const getFlag = new GetFlag(new FakeFlagRepository());
+
+    await expect(getFlag.dispatch(FlagKey.create("absent"))).rejects.toThrow(
+      "Flag 'absent' was not found",
+    );
+  });
 });
