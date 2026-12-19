@@ -16,4 +16,10 @@ describe("FlagKey", () => {
       expect(() => FlagKey.create(value)).toThrow(InvalidFlagKeyError);
     },
   );
+
+  it("explains the accepted key format when rejecting a flag key", () => {
+    expect(() => FlagKey.create("invalid_key")).toThrow(
+      "Flag key must be 1 to 64 lowercase letters, numbers, or hyphens and start with a letter or number",
+    );
+  });
 });
