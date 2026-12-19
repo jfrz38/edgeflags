@@ -468,8 +468,8 @@ regression guard, not a goal for new code. The PR application job runs this
 target **instead of** the uninstrumented `make test`, avoiding a duplicate test
 run. In a local comparison, `make test` took 7.39 seconds and the initial
 coverage run took 11.87 seconds (about 4.5 seconds more, excluding tool setup).
-CI timings have not been measured yet; revisit this gate if its real cost is
-materially higher.
+The incremental cost in CI has not been measured separately; revisit this gate
+if its real cost is materially higher.
 
 `make test-mutation` runs StrykerJS incrementally, and
 `make test-mutation-full` re-evaluates every mutant. Both commands mutate
@@ -503,16 +503,16 @@ Reports are ignored under `app/reports/`, including
 reuses cached mutant results after changes to tests or mutated files, but
 cannot detect arbitrary dependency/configuration/environment changes: run the
 full target after such changes and periodically to check the complete scope.
-Mutation tests do **not** run on PRs or merges. The separate
-`Mutation Testing` workflow is manual only, runs the **full** target without a
-cross-run cache, and uploads the HTML report for seven days even if the score
-gate fails. The workflow becomes dispatchable after its file reaches the
-repository's default branch. It needs no Cloudflare credentials. Local runtime
-is approximately 0.4 minutes for mutation itself; actual GitHub Actions
-minutes, including installation and startup, must be recorded after its first
-manual run rather than estimated as fact. Expanding mutation to remaining
-production code and evaluating Worker integration tests for mutation are
-follow-up work.
+Mutation tests do **not** run on PRs. The separate `Mutation Testing` workflow
+runs manually and on pushes to `main`, including merges. It runs the **full**
+target without a cross-run cache and uploads the HTML report for seven days
+even if the score gate fails. The `main` check runs after the push, so it does
+not block the merge itself. The workflow becomes dispatchable after its file
+reaches the repository's default branch. It needs no Cloudflare credentials.
+The temporary PR baseline job on 2026-12-19 completed in 34 seconds, including
+14 seconds for mutation testing; actual billed minutes depend on GitHub's
+billing rules. Expanding mutation to remaining production code and evaluating
+Worker integration tests for mutation are follow-up work.
 
 ### Infrastructure checks
 
