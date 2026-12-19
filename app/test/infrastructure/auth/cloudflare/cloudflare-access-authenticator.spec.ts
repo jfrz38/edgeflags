@@ -70,6 +70,24 @@ describe("CloudflareAccessAuthenticator", () => {
     ).resolves.toEqual([PrincipalId.create("user:person-id")]);
   });
 
+  it("uses a verified email when the UUID is unavailable", async () => {
+    await expect(
+      new CloudflareAccessAuthenticator().authenticate(
+        accessContext({ email: "operator@example.com" }),
+      ),
+    ).resolves.toEqual([PrincipalId.create("user:operator@example.com")]);
+  });
+
+  it("treats an identity without user or service fields as absent", async () => {
+    const authenticator = new CloudflareAccessAuthenticator(
+      verifier("token-id"),
+    );
+
+    await expect(
+      authenticator.authenticate(accessContext({}), "signed-assertion"),
+    ).resolves.toEqual([PrincipalId.create("service:token-id")]);
+  });
+
   it("accepts consistent service identity sources", async () => {
     const authenticator = new CloudflareAccessAuthenticator(
       verifier("token-id"),
@@ -129,6 +147,19 @@ describe("CloudflareAccessAuthenticator", () => {
     await expect(
       new CloudflareAccessAuthenticator().authenticate(
         accessContext({ service_token_id: "bad id", user_uuid: "person-id" }),
+      ),
+    ).resolves.toEqual([]);
+  });
+
+  it("fails closed for an empty service identity instead of using a valid assertion", async () => {
+    const authenticator = new CloudflareAccessAuthenticator(
+      verifier("authorized-token"),
+    );
+
+    await expect(
+      authenticator.authenticate(
+        accessContext({ service_token_id: "", user_uuid: "person-id" }),
+        "signed-assertion",
       ),
     ).resolves.toEqual([]);
   });

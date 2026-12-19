@@ -66,7 +66,7 @@ check: ## Run application and infrastructure checks
 	$(MAKE) format-check
 	$(MAKE) lint
 	$(MAKE) typecheck
-	$(MAKE) test
+	$(MAKE) test-coverage
 	$(MAKE) worker-infra-test
 	$(MAKE) infra-check
 	$(MAKE) security

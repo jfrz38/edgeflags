@@ -19,6 +19,9 @@ export default defineConfig({
       exclude: ["src/**/*.d.ts"],
       reporter: ["text", "html"],
       thresholds: {
+        statements: 99,
+        branches: 95,
+        functions: 95,
         lines: 99,
       },
     },
