@@ -13,5 +13,14 @@ export default defineConfig({
   test: {
     exclude: ["test/architecture/**"],
     include: ["test/**/*.spec.ts"],
+    coverage: {
+      provider: "v8",
+      include: ["src/**/*.ts"],
+      exclude: ["src/**/*.d.ts"],
+      reporter: ["text", "html"],
+      thresholds: {
+        lines: 99,
+      },
+    },
   },
 });

@@ -9,6 +9,7 @@
     "./**/*.ts",
     "../src/**/*.ts",
     "../vitest.architecture.config.ts",
+    "../vitest.mutation.config.ts",
     "../vitest.config.ts",
     "../worker-configuration.d.ts"
   ]

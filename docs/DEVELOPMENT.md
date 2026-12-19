@@ -126,6 +126,9 @@ make format-check
 make lint
 make typecheck
 make test
+make test-coverage
+make test-mutation
+make test-mutation-full
 make worker-infra-test
 make security
 make infra-init
@@ -454,6 +457,62 @@ loads a configuration produced by the same generator used for remote
 development deployment. Wrangler generates runtime types from the committed
 compatibility date before type-checking so application types match the configured
 Workers runtime.
+
+### Coverage and mutation testing
+
+`make test-coverage` runs the full application suite, including Worker integration
+tests, with V8 coverage. The initial local baseline was **99.21% lines**
+(254/256), measured with `make test-coverage` on 2026-12-19. The minimum is
+**99% lines** in `app/vitest.config.ts`, including `app/src/**/*.ts`; it is a
+regression guard, not a goal for new code. The PR application job runs this
+target **instead of** the uninstrumented `make test`, avoiding a duplicate test
+run. In a local comparison, `make test` took 7.39 seconds and the initial
+coverage run took 11.87 seconds (about 4.5 seconds more, excluding tool setup).
+CI timings have not been measured yet; revisit this gate if its real cost is
+materially higher.
+
+`make test-mutation` runs StrykerJS incrementally, and
+`make test-mutation-full` re-evaluates every mutant. Both commands mutate
+`app/src/domain` and `app/src/application`. They use the pure tests in
+`app/test/domain` and `app/test/application`, without the Cloudflare Vitest
+plugin; the normal test and coverage commands still run all Worker integration
+tests. This is an **initial** mutation score for the core, not a score for all
+production code or for the integration suite. Type-only files contain no
+executable mutants. Stryker's `tsconfigFile` intentionally points to a
+nonexistent file: Stryker 10.1.1 uses a TypeScript compiler API not available
+in the pinned TypeScript 7 compiler when rewriting a tsconfig in its sandbox.
+Vitest still transpiles and runs the pure tests; `make typecheck` remains the
+separate TypeScript check. Revisit this workaround when Stryker supports the
+pinned TypeScript compiler.
+
+The original full mutation baseline was **92/100 (92%)** in roughly 24 seconds
+locally. Tests for observable API error messages killed two survivors; removing
+a redundant full-match check from `PrincipalId` removed equivalent regex
+mutants without weakening validation. The verified full result is **93/96
+(96.88%)** in about 21 seconds: no timeouts, errors, or mutants without
+coverage. The thresholds in `app/stryker.config.json` are `high: 97`,
+`low: 96`, and `break: 95`. A score below `break` fails the command; `high`
+and `low` color the report. The remaining three survivors only change
+`Error.name` strings. They are retained for review rather than globally
+excluded or covered with assertions solely to inflate the score. Investigate
+new survivors for missing observable behavior, equivalent mutations, and dead
+code before changing tests or exclusions.
+
+Reports are ignored under `app/reports/`, including
+`app/reports/mutation/mutation.html` and the incremental JSON cache. Stryker
+reuses cached mutant results after changes to tests or mutated files, but
+cannot detect arbitrary dependency/configuration/environment changes: run the
+full target after such changes and periodically to check the complete scope.
+Mutation tests do **not** run on PRs or merges. The separate
+`Mutation Testing` workflow is manual only, runs the **full** target without a
+cross-run cache, and uploads the HTML report for seven days even if the score
+gate fails. The workflow becomes dispatchable after its file reaches the
+repository's default branch. It needs no Cloudflare credentials. Local runtime
+is approximately 0.4 minutes for mutation itself; actual GitHub Actions
+minutes, including installation and startup, must be recorded after its first
+manual run rather than estimated as fact. Expanding mutation to remaining
+production code and evaluating Worker integration tests for mutation are
+follow-up work.
 
 ### Infrastructure checks
 

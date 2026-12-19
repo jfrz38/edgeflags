@@ -36,3 +36,18 @@ run = "pnpm run typecheck"
 description = "Run application tests"
 dir = "app"
 run = "pnpm run test"
+
+[tasks.test-coverage]
+description = "Measure application test coverage"
+dir = "app"
+run = "pnpm run test:coverage"
+
+[tasks.test-mutation]
+description = "Run incremental mutation tests"
+dir = "app"
+run = "pnpm run test:mutation"
+
+[tasks.test-mutation-full]
+description = "Run all mutation tests regardless of cache"
+dir = "app"
+run = "pnpm run test:mutation:full"
